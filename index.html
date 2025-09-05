@@ -1,0 +1,225 @@
+<!doctype html>
+<html lang="it">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Comparatore costi mobilità</title>
+    <!-- Tailwind CDN -->
+    <script src="https://cdn.tailwindcss.com"></script>
+  </head>
+  <body class="min-h-screen bg-slate-50">
+    <div id="root"></div>
+
+    <!-- React 18 UMD + ReactDOM 18 UMD -->
+    <script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <!-- Babel per compilare JSX in pagina (preset espliciti: env + react) -->
+    <script src="https://unpkg.com/babel-standalone@6/babel.min.js"></script>
+
+    <script type="text/babel" data-presets="env,react">
+      const { useMemo, useState } = React;
+      const { createRoot } = ReactDOM;
+
+      const euro = (x, digits = 3) => {
+        if (!isFinite(x)) return "–";
+        return `${x.toFixed(digits)}`;
+      };
+
+      const presets = {
+        citycar: { ev: 14.0, petrol: 5.5, diesel: 4.5, lpg: 7.0, bollo: { evHome: 0, evPub: 0, petrol: 150, diesel: 170, lpg: 140 } },
+        compact: { ev: 16.0, petrol: 6.5, diesel: 5.2, lpg: 8.0, bollo: { evHome: 0, evPub: 0, petrol: 220, diesel: 240, lpg: 200 } },
+        suv:     { ev: 20.0, petrol: 8.2, diesel: 6.5, lpg: 9.8, bollo: { evHome: 0, evPub: 0, petrol: 350, diesel: 380, lpg: 320 } },
+      };
+
+      const defaults = {
+        price: { evHome: 0.25, evPublic: 0.60, petrol: 1.90, diesel: 1.80, lpg: 0.80 },
+        usage: { ...presets.citycar },
+        losses: { home: 0.10, public: 0.15 },
+        yearlyKm: 10000,
+        bollo: { ...presets.citycar.bollo },
+      };
+
+      function CostoKmApp() {
+        const [price, setPrice] = useState({ ...defaults.price });
+        const [usage, setUsage] = useState({ ev: defaults.usage.ev, petrol: defaults.usage.petrol, diesel: defaults.usage.diesel, lpg: defaults.usage.lpg });
+        const [losses, setLosses] = useState({ ...defaults.losses });
+        const [yearlyKm, setYearlyKm] = useState(defaults.yearlyKm);
+        const [bollo, setBollo] = useState({ ...defaults.bollo });
+        const [category, setCategory] = useState("citycar");
+
+        const results = useMemo(() => {
+          const evHome_per_km   = (price.evHome   * usage.ev     * (1 + losses.home))   / 100;
+          const evPublic_per_km = (price.evPublic * usage.ev     * (1 + losses.public)) / 100;
+          const petrol_per_km   = (price.petrol   * usage.petrol) / 100;
+          const diesel_per_km   = (price.diesel   * usage.diesel) / 100;
+          const lpg_per_km      = (price.lpg      * usage.lpg)    / 100;
+          return {
+            evHome_per_km, evPublic_per_km, petrol_per_km, diesel_per_km, lpg_per_km,
+            evHome_per_100:   evHome_per_km   * 100,
+            evPublic_per_100: evPublic_per_km * 100,
+            petrol_per_100:   petrol_per_km   * 100,
+            diesel_per_100:   diesel_per_km   * 100,
+            lpg_per_100:      lpg_per_km      * 100,
+          };
+        }, [price, usage, losses]);
+
+        const setNum = (fn) => (e) => {
+          const v = e.target.value.replace(",", ".");
+          fn(Number(v));
+        };
+
+        const minCost = Math.min(
+          results.evHome_per_km,
+          results.evPublic_per_km,
+          results.petrol_per_km,
+          results.diesel_per_km,
+          results.lpg_per_km
+        );
+        const percentOverMin = (val) => ((val - minCost) / minCost) * 100;
+
+        const applyPreset = (cat) => {
+          setCategory(cat);
+          setUsage({ ev: presets[cat].ev, petrol: presets[cat].petrol, diesel: presets[cat].diesel, lpg: presets[cat].lpg });
+          setBollo({ ...presets[cat].bollo });
+        };
+
+        const makeConsumptionFields = (fuel) => {
+          const unit = fuel === "ev" ? "kWh" : "lt";
+          const per100 = usage[fuel];
+          const perKmUnit = fuel === "ev" ? "Km/kWh" : "Km/lt";
+          const kmPerUnit = per100 > 0 ? 100 / per100 : 0;
+          return (
+            <>
+              <label className="text-xs">Consumo</label>
+              <div className="flex gap-1">
+                <input type="number" step="0.1" className="w-1/2 rounded-xl border-2 border-red-500 p-1 text-xs text-right" value={per100.toFixed(1)} onChange={setNum((v) => setUsage((u) => ({ ...u, [fuel]: v })))} />
+                <span className="text-xs">{unit}/100 Km</span>
+              </div>
+              <div className="flex gap-1 mt-1">
+                <input type="number" step="0.1" className="w-1/2 rounded-xl border-2 border-red-500 p-1 text-xs text-right" value={(per100 > 0 ? (100 / per100) : 0).toFixed(1)} onChange={setNum((v) => setUsage((u) => ({ ...u, [fuel]: 100 / v })))} />
+                <span className="text-xs">{perKmUnit}</span>
+              </div>
+            </>
+          );
+        };
+
+        const cards = [
+          { key: "evHome", title: "EV · Casa",      color: "bg-emerald-100", perKm: results.evHome_per_km,   per100: results.evHome_per_100 },
+          { key: "evPub",  title: "EV · Colonnina", color: "bg-sky-100",     perKm: results.evPublic_per_km, per100: results.evPublic_per_100 },
+          { key: "petrol", title: "Benzina",        color: "bg-rose-100",    perKm: results.petrol_per_km,   per100: results.petrol_per_100 },
+          { key: "diesel", title: "Diesel",         color: "bg-amber-100",   perKm: results.diesel_per_km,   per100: results.diesel_per_100 },
+          { key: "lpg",    title: "GPL",            color: "bg-violet-100",  perKm: results.lpg_per_km,      per100: results.lpg_per_100 },
+        ];
+
+        const minCardKey = cards.reduce(
+          (minKey, c) => (c.perKm < cards.find(cc => cc.key === minKey).perKm ? c.key : minKey),
+          cards[0].key
+        );
+
+        return (
+          <div className="min-h-screen w-full bg-slate-50 p-3">
+            <div className="mx-auto max-w-[1300px]">
+              <header className="mb-6 flex flex-col md:flex-row md:items-end md:justify-between">
+                <div>
+                  <h1 className="text-xl font-bold">Comparatore costi mobilità</h1>
+                  <p className="text-xs text-gray-600">Categoria attuale: <strong>{category}</strong></p>
+                </div>
+                <div className="flex gap-2 mt-2 md:mt-0">
+                  <button className="rounded-lg bg-blue-500 px-3 py-1 text-xs text-white shadow hover:bg-blue-600" onClick={() => applyPreset("citycar")}>Citycar</button>
+                  <button className="rounded-lg bg-blue-500 px-3 py-1 text-xs text-white shadow hover:bg-blue-600" onClick={() => applyPreset("compact")}>Compatta</button>
+                  <button className="rounded-lg bg-blue-500 px-3 py-1 text-xs text-white shadow hover:bg-blue-600" onClick={() => applyPreset("suv")}>SUV</button>
+                </div>
+              </header>
+
+              <section className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5">
+                {cards.map((c) => {
+                  const totalCost = c.perKm * yearlyKm + bollo[c.key];
+                  const isBest = c.key === minCardKey;
+                  return (
+                    <div key={c.key} className="relative flex flex-col rounded-xl border p-2 shadow-sm" style={{ minHeight: 380 }}>
+                      {isBest && (
+                        <div className="mb-2 w-full rounded-md bg-green-600 py-1 text-center text-[12px] font-bold text-white shadow">
+                          Soluzione più economica!
+                        </div>
+                      )}
+                      <div className={`${c.color} flex flex-col flex-1 rounded-xl p-2`}>
+                        <h2 className="mb-1 text-base font-semibold">{c.title}</h2>
+                        <div className="flex-1 space-y-1 text-sm">
+                          {c.key.startsWith("ev") ? (
+                            <>
+                              <label className="text-xs">Prezzo energia €/kWh</label>
+                              <input type="number" step="0.01" className="w-full rounded-xl border-2 border-red-500 p-1 text-xs text-right" value={c.key === "evHome" ? price.evHome : price.evPublic}
+                                     onChange={setNum((v) => setPrice((p) => ({ ...p, [c.key === "evHome" ? "evHome" : "evPublic"]: v })))} />
+                              {makeConsumptionFields("ev")}
+                              <label className="text-xs mt-1">Perdite ricarica (%)</label>
+                              <input type="number" step="1" className="w-full rounded-xl border-2 border-red-500 p-1 text-xs text-right"
+                                     value={((c.key === "evHome" ? losses.home : losses.public) * 100).toFixed(0)}
+                                     onChange={setNum((v) => setLosses((l) => ({ ...l, [c.key === "evHome" ? "home" : "public"]: v / 100 })))} />
+                              <p className="mt-1 text-[10px] text-gray-600">Nota: le perdite di ricarica rappresentano l’energia dispersa durante la ricarica della batteria (es. calore, efficienza del caricatore).</p>
+                            </>
+                          ) : c.key === "petrol" ? (
+                            <>
+                              <label className="text-xs">Prezzo carburante €/lt</label>
+                              <input type="number" step="0.01" className="w-full rounded-xl border-2 border-red-500 p-1 text-xs text-right" value={price.petrol}
+                                     onChange={setNum((v) => setPrice((p) => ({ ...p, petrol: v })))} />
+                              {makeConsumptionFields("petrol")}
+                            </>
+                          ) : c.key === "diesel" ? (
+                            <>
+                              <label className="text-xs">Prezzo carburante €/lt</label>
+                              <input type="number" step="0.01" className="w-full rounded-xl border-2 border-red-500 p-1 text-xs text-right" value={price.diesel}
+                                     onChange={setNum((v) => setPrice((p) => ({ ...p, diesel: v })))} />
+                              {makeConsumptionFields("diesel")}
+                            </>
+                          ) : (
+                            <>
+                              <label className="text-xs">Prezzo carburante €/lt</label>
+                              <input type="number" step="0.01" className="w-full rounded-xl border-2 border-red-500 p-1 text-xs text-right" value={price.lpg}
+                                     onChange={setNum((v) => setPrice((p) => ({ ...p, lpg: v })))} />
+                              {makeConsumptionFields("lpg")}
+                            </>
+                          )}
+                        </div>
+
+                        <div className="mt-2 rounded-lg bg-white/70 p-2 text-center">
+                          <div className="text-[11px] text-gray-600">Costo stimato</div>
+                          <div className="text-lg font-bold">{euro(c.perKm)} € <span className="text-xs font-normal">/ Km</span></div>
+                          <div className="text-[11px] text-gray-600">{euro(c.per100, 2)} € / 100 Km</div>
+                          <div className="text-[11px] text-gray-600">Maggior costo: {percentOverMin(c.perKm).toFixed(1)}%</div>
+                        </div>
+
+                        <div className="mt-2 rounded-lg bg-white/90 p-2 text-xs">
+                          <div className="flex justify-between">
+                            <span>Km/anno</span>
+                            <input type="number" className="w-20 border-2 border-red-500 rounded p-0.5 text-xs text-right" value={yearlyKm} onChange={setNum(setYearlyKm)} />
+                          </div>
+                          <div className="flex justify-between mt-1">
+                            <span>Bollo auto €</span>
+                            <input type="number" className="w-20 border-2 border-red-500 rounded p-0.5 text-xs text-right" value={bollo[c.key]} onChange={setNum((v) => setBollo((b) => ({ ...b, [c.key]: v })))} />
+                          </div>
+                          <div className="flex justify-between mt-1 font-semibold">
+                            <span>Costo annuo €</span>
+                            <span>{euro(totalCost, 0)} €</span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </section>
+
+              <footer className="mt-3 text-center text-[11px] text-gray-500">
+                Fonti preset: MIMIT (carburanti), ARERA (energia elettrica domestica), Enel X Way/Plenitude (colonnine).<br />
+                I dati di default sono indicativi e modificabili.<br />
+                La presente pagina ha uno scopo puramente indicativo, i dati potrebbero non essere corretti.
+              </footer>
+            </div>
+          </div>
+        );
+      }
+
+      const root = createRoot(document.getElementById("root"));
+      root.render(<CostoKmApp />);
+    </script>
+  </body>
+</html>
